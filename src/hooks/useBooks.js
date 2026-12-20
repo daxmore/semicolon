@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { axiosClient } from '../lib/axiosClient';
+import { escapePostgrestFilter } from '../lib/sanitize';
 
 /**
  * Fetch list of books with optional filters (subject, difficulty, search)
@@ -17,8 +18,10 @@ export function useBooks({ subject, difficulty, search } = {}) {
         query += `&difficulty=eq.${encodeURIComponent(difficulty)}`;
       }
       if (search) {
-        // Full-text search or ILIKE fallback
-        query += `&or=(title.ilike.*${encodeURIComponent(search)}*,author.ilike.*${encodeURIComponent(search)}*,description.ilike.*${encodeURIComponent(search)}*)`;
+        const safe = escapePostgrestFilter(search);
+        if (safe) {
+          query += `&or=(title.ilike.*${encodeURIComponent(safe)}*,author.ilike.*${encodeURIComponent(safe)}*,description.ilike.*${encodeURIComponent(safe)}*)`;
+        }
       }
 
       const { data } = await axiosClient.get(query);

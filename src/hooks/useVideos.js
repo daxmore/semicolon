@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { axiosClient } from '../lib/axiosClient';
+import { escapePostgrestFilter } from '../lib/sanitize';
 
 /**
  * Fetch list of videos with optional filters (category, search)
@@ -14,7 +15,10 @@ export function useVideos({ category, search } = {}) {
         query += `&category=eq.${encodeURIComponent(category)}`;
       }
       if (search) {
-        query += `&or=(title.ilike.*${encodeURIComponent(search)}*,description.ilike.*${encodeURIComponent(search)}*)`;
+        const safe = escapePostgrestFilter(search);
+        if (safe) {
+          query += `&or=(title.ilike.*${encodeURIComponent(safe)}*,description.ilike.*${encodeURIComponent(safe)}*)`;
+        }
       }
 
       const { data } = await axiosClient.get(query);

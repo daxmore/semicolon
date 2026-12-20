@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useBadges, useGamificationMutations } from '../../hooks/useGamification';
 import { Award, Plus, Trash2, Edit3, X, Search } from 'lucide-react';
 import DeleteConfirmModal from '../../components/common/DeleteConfirmModal';
+import { sanitizeSvg } from '../../lib/sanitize';
 
 export default function AdminBadges() {
   const { data: badges, isLoading } = useBadges();
@@ -101,7 +102,7 @@ export default function AdminBadges() {
                   {b.svg_icon ? (
                     <div
                       className="w-6 h-6 flex items-center justify-center"
-                      dangerouslySetInnerHTML={{ __html: b.svg_icon }}
+                      dangerouslySetInnerHTML={{ __html: sanitizeSvg(b.svg_icon) }}
                     />
                   ) : (
                     <Award className="h-5 w-5" />

@@ -6,6 +6,7 @@ import { ToastProvider } from './contexts/ToastContext';
 
 import Layout from './components/common/Layout';
 import AdminLayout from './components/admin/AdminLayout';
+import NativeAppBridge from './components/common/NativeAppBridge';
 import { ProtectedRoute, AdminRoute, GuestRoute } from './components/common/RouteGuards';
 
 // Public & Static Pages
@@ -44,10 +45,8 @@ import Profile from './pages/user/Profile';
 import Leaderboard from './pages/user/Leaderboard';
 import UserHistory from './pages/user/UserHistory';
 
-// Pricing & Payments
+// Pricing & Payments (checkout routes currently disabled — in development)
 import Pricing from './pages/pricing/Pricing';
-import CheckoutSuccess from './pages/pricing/CheckoutSuccess';
-import CheckoutCancel from './pages/pricing/CheckoutCancel';
 
 // Misc Pages (Viewer, Downloader, Requests)
 import Request from './pages/misc/Request';
@@ -83,6 +82,7 @@ export default function App() {
       <AuthProvider>
         <ToastProvider>
           <BrowserRouter>
+            <NativeAppBridge />
             <Routes>
               {/* Standalone Auth Routes (Only for Guests / Not Logged In) */}
               <Route element={<GuestRoute />}>
@@ -97,10 +97,11 @@ export default function App() {
                 <Route path="/about" element={<About />} />
                 <Route path="/search" element={<GlobalSearch />} />
                 
-                {/* Pricing & Checkout */}
+                {/* Pricing (Payments currently in development) */}
                 <Route path="/pricing" element={<Pricing />} />
-                <Route path="/checkout/success" element={<CheckoutSuccess />} />
-                <Route path="/checkout/cancel" element={<CheckoutCancel />} />
+                <Route path="/checkout/success" element={<Navigate to="/pricing" replace />} />
+                <Route path="/checkout/cancel" element={<Navigate to="/pricing" replace />} />
+                <Route path="/contact" element={<Navigate to="/request" replace />} />
 
                 {/* Community Feed & Leaderboard */}
                 <Route path="/community" element={<CommunityFeed />} />

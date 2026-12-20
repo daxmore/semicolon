@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { axiosClient } from '../lib/axiosClient';
+import { escapePostgrestFilter } from '../lib/sanitize';
 
 /**
  * Fetch list of papers with optional filters (subject, year, search)
@@ -17,7 +18,10 @@ export function usePapers({ subject, year, search } = {}) {
         query += `&year=eq.${year}`;
       }
       if (search) {
-        query += `&or=(title.ilike.*${encodeURIComponent(search)}*,subject.ilike.*${encodeURIComponent(search)}*)`;
+        const safe = escapePostgrestFilter(search);
+        if (safe) {
+          query += `&or=(title.ilike.*${encodeURIComponent(safe)}*,subject.ilike.*${encodeURIComponent(safe)}*)`;
+        }
       }
 
       const { data } = await axiosClient.get(query);

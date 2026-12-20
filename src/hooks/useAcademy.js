@@ -173,10 +173,12 @@ export function useQuizMutations() {
         { headers: { Prefer: 'return=representation' } }
       );
 
-      // 2. Re-insert or update options if provided
+      // 2. Insert replacement options FIRST, then delete old options so a failed insert never leaves zero options
       if (options && options.length > 0) {
-        // Delete previous options for this question
-        await axiosClient.delete(`/rest/v1/options?question_id=eq.${id}`);
+        const { data: existingOptions } = await axiosClient.get(
+          `/rest/v1/options?question_id=eq.${id}&select=id`
+        );
+        const oldIds = (existingOptions || []).map((o) => o.id);
 
         const optionPayloads = options.map((text, idx) => ({
           question_id: id,
@@ -185,6 +187,10 @@ export function useQuizMutations() {
         }));
 
         await axiosClient.post('/rest/v1/options', optionPayloads);
+
+        if (oldIds.length > 0) {
+          await axiosClient.delete(`/rest/v1/options?id=in.(${oldIds.join(',')})`);
+        }
       }
 
       return qData?.[0];

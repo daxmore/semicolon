@@ -47,34 +47,64 @@ export default function Quiz() {
       setCurrentIndex(currentIndex + 1);
       setSelectedOption(null);
     } else {
-      // Finished Quiz -> Submit XP & Progress
+      // Finished Quiz -> Prefer atomic server-side RPC (submit_quiz_attempt), fall back only if RPC not yet deployed
       setSubmitting(true);
       try {
         if (user) {
-          // 1. Award XP to user profile
-          const updatedXp = (profile?.xp_total || 0) + newTotalXp;
-          const updatedWeeklyXp = (profile?.xp_weekly || 0) + newTotalXp;
-          const newLevel = calculateLevel(updatedXp);
-
-          await axiosClient.patch(`/rest/v1/profiles?id=eq.${user.id}`, {
-            xp_total: updatedXp,
-            xp_weekly: updatedWeeklyXp,
-            level: newLevel,
-          });
-
-          // 2. Mark level complete in user_skill_progress
-          if (newScore >= Math.ceil(questions.length * 0.6)) {
-            // Passed quiz!
-            await axiosClient.post(
-              '/rest/v1/user_skill_progress',
+          let rpcHandled = false;
+          try {
+            const { data: rpcResult } = await axiosClient.post(
+              '/rest/v1/rpc/submit_quiz_attempt',
               {
-                user_id: user.id,
-                skill_id: parseInt(skillId, 10),
-                current_level: parseInt(levelId, 10),
-                completed_levels_json: [`level_${levelId}`],
-              },
-              { headers: { Prefer: 'resolution=merge-duplicates' } }
+                p_skill_id: parseInt(skillId, 10),
+                p_level_id: parseInt(levelId, 10),
+                p_selected_option_ids: questions.map((q) => (q.id === currentQ.id ? selectedOption : null)).filter(Boolean),
+              }
             );
+            if (rpcResult) rpcHandled = true;
+          } catch (rpcErr) {
+            if (rpcErr.response?.status !== 404) {
+              throw rpcErr;
+            }
+          }
+
+          if (!rpcHandled) {
+            // Legacy fallback when RPC migration hasn't been applied yet
+            const updatedXp = (profile?.xp_total || 0) + newTotalXp;
+            const updatedWeeklyXp = (profile?.xp_weekly || 0) + newTotalXp;
+            const newLevel = calculateLevel(updatedXp);
+
+            await axiosClient.patch(`/rest/v1/profiles?id=eq.${user.id}`, {
+              xp_total: updatedXp,
+              xp_weekly: updatedWeeklyXp,
+              level: newLevel,
+            });
+
+            if (newScore >= Math.ceil(questions.length * 0.6)) {
+              const { data: existingRows } = await axiosClient.get(
+                `/rest/v1/user_skill_progress?user_id=eq.${user.id}&skill_id=eq.${parseInt(skillId, 10)}&select=completed_levels_json,current_level`
+              );
+              const existingRow = existingRows?.[0];
+              const existingLevels = Array.isArray(existingRow?.completed_levels_json)
+                ? existingRow.completed_levels_json
+                : [];
+              const mergedLevels = Array.from(new Set([...existingLevels, `level_${levelId}`]));
+              const nextLevel = Math.max(
+                parseInt(existingRow?.current_level || 1, 10),
+                parseInt(levelId, 10)
+              );
+
+              await axiosClient.post(
+                '/rest/v1/user_skill_progress',
+                {
+                  user_id: user.id,
+                  skill_id: parseInt(skillId, 10),
+                  current_level: nextLevel,
+                  completed_levels_json: mergedLevels,
+                },
+                { headers: { Prefer: 'resolution=merge-duplicates' } }
+              );
+            }
           }
 
           await refreshProfile();

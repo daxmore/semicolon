@@ -10,6 +10,8 @@ import {
 import { useNotifications } from '../../hooks/useNotifications';
 import { useCommunityPosts } from '../../hooks/useCommunity';
 import { axiosClient } from '../../lib/axiosClient';
+import { supabase } from '../../lib/supabaseClient';
+import { sanitizeSvg } from '../../lib/sanitize';
 import {
   BookOpen,
   FileText,
@@ -28,9 +30,9 @@ export default function Profile() {
   const navigate = useNavigate();
 
   const { data: history } = useUserHistory(user?.id);
-  const { data: badges } = useBadges(); // user's earned badges (equivalent to $badges in PHP)
+  const { data: badges } = useUserBadges(user?.id);
   const { data: userPosts } = useCommunityPosts({ authorId: user?.id });
-  const { data: notifications } = useNotifications ? useNotifications(user?.id) : { data: [] };
+  const { data: notifications } = useNotifications(user?.id);
   const { toggleEquipBadge } = useGamificationMutations();
 
   // Edit Modal State
@@ -87,25 +89,34 @@ export default function Profile() {
 
       let finalAvatarUrl = avatarUrl || null;
 
-      // If user selected a file to upload, read as Base64 Data URL
+      // Upload avatar file to Supabase Storage instead of storing Base64 in Postgres
       if (avatarFile) {
-        finalAvatarUrl = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = (event) => resolve(event.target?.result);
-          reader.onerror = (error) => reject(error);
-          reader.readAsDataURL(avatarFile);
-        });
+        const ext = avatarFile.name?.split('.').pop()?.toLowerCase() || 'png';
+        const filePath = `${user.id}/avatar-${Date.now()}.${ext}`;
+        const { error: uploadError } = await supabase.storage
+          .from('avatars')
+          .upload(filePath, avatarFile, { upsert: true, contentType: avatarFile.type });
+        if (uploadError) {
+          throw new Error(
+            uploadError.message || 'Avatar upload failed. Ensure the "avatars" Storage bucket exists.'
+          );
+        }
+        const { data: publicUrlData } = supabase.storage.from('avatars').getPublicUrl(filePath);
+        finalAvatarUrl = publicUrlData?.publicUrl || finalAvatarUrl;
       }
 
       const payload = {
         username,
         avatar_url: finalAvatarUrl,
       };
-      if (securityQuestion) payload.security_question = securityQuestion;
-      if (securityAnswer) payload.security_answer = securityAnswer;
-      if (newPassword) payload.password = newPassword; // hashing handled server-side
 
       await axiosClient.patch(`/rest/v1/profiles?id=eq.${user.id}`, payload);
+
+      // Update password via Supabase Auth (never PATCH plaintext password to public.profiles)
+      if (newPassword) {
+        const { error: pwdError } = await supabase.auth.updateUser({ password: newPassword });
+        if (pwdError) throw pwdError;
+      }
 
       setAvatarImgError(false);
       await refreshProfile();
@@ -409,45 +420,55 @@ export default function Profile() {
                     </div>
                   ) : (
                     <div className="flex flex-wrap gap-6">
-                      {badges.map((badge) => (
+                      {badges.map((userBadge) => {
+                        const badgeMeta = userBadge.badges || userBadge;
+                        const svgIcon = badgeMeta.svg_icon;
+                        const badgeName = badgeMeta.badge_name || badgeMeta.name || 'Badge';
+                        const description = badgeMeta.description || '';
+                        return (
                         <div
-                          key={badge.id}
+                          key={userBadge.id}
                           className="group relative flex flex-col items-center cursor-pointer"
-                          onClick={() => handleEquipBadge(badge)}
+                          onClick={() => handleEquipBadge(userBadge)}
                         >
                           {/* Tooltip */}
                           <div className="absolute bottom-full mb-2 hidden group-hover:block w-48 p-2 bg-slate-800 text-xs text-slate-200 text-center rounded-lg border border-slate-700 shadow-xl z-20">
-                            <strong className="block text-amber-400 mb-1">{badge.badge_name}</strong>
-                            {badge.description}
+                            <strong className="block text-amber-400 mb-1">{badgeName}</strong>
+                            {description}
                           </div>
 
                           {/* Badge Icon */}
                           <div
-                            className={`w-20 h-20 rounded-2xl bg-slate-800 border-2 ${badge.is_equipped
+                            className={`w-20 h-20 rounded-2xl bg-slate-800 border-2 ${userBadge.is_equipped
                               ? 'border-amber-500 shadow-[0_0_15px_rgba(245,158,11,0.4)]'
                               : 'border-slate-700 hover:border-slate-500'
                               } flex items-center justify-center transition-all hover:scale-105 relative overflow-hidden`}
                           >
-                            {badge.is_equipped && <div className="absolute inset-0 bg-amber-500/10"></div>}
-                            <div
-                              className="w-12 h-12 relative z-10 flex items-center justify-center text-2xl"
-                              dangerouslySetInnerHTML={badge.svg_icon ? { __html: badge.svg_icon } : undefined}
-                            >
-                              {!badge.svg_icon && (badge.icon || '🏆')}
-                            </div>
+                            {userBadge.is_equipped && <div className="absolute inset-0 bg-amber-500/10"></div>}
+                            {svgIcon ? (
+                              <div
+                                className="w-12 h-12 relative z-10 flex items-center justify-center text-2xl"
+                                dangerouslySetInnerHTML={{ __html: sanitizeSvg(svgIcon) }}
+                              />
+                            ) : (
+                              <div className="w-12 h-12 relative z-10 flex items-center justify-center text-2xl">
+                                {badgeMeta.icon || '🏆'}
+                              </div>
+                            )}
                           </div>
 
                           {/* Badge Name */}
                           <span className="mt-3 text-xs font-semibold text-slate-300 text-center max-w-[5rem] leading-tight">
-                            {badge.badge_name}
-                            {badge.is_equipped && (
+                            {badgeName}
+                            {userBadge.is_equipped && (
                               <span className="block text-[10px] text-amber-500 mt-1 uppercase tracking-wider">
                                 Equipped
                               </span>
                             )}
                           </span>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>

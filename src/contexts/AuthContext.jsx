@@ -1,136 +1,224 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { axiosClient } from '../lib/axiosClient';
 
 const AuthContext = createContext(null);
 
+const PROFILE_CACHE_KEY = 'semicolon_cached_profile';
+
+function readCachedProfile(userId) {
+  try {
+    const raw = localStorage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.id === userId) return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(profile) {
+  try {
+    if (!profile) {
+      localStorage.removeItem(PROFILE_CACHE_KEY);
+      return;
+    }
+    // Never cache sensitive columns
+    const { security_answer: _sa, security_question: _sq, ...safeProfile } = profile;
+    localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(safeProfile));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
  * AuthProvider wraps the app and provides:
- * - user: the current Supabase auth user (from auth.users)
- * - profile: the app-specific profile (from public.profiles)
+ * - user: current Supabase auth user
+ * - profile: app profile from public.profiles (never contains password/security answers)
  * - loading: whether the initial session check is in progress
+ * - profileError: transient error message if profile fetch failed (distinct from banned status)
  * - signIn / signUp / signOut helpers
  */
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState('');
   const [bannedNotice, setBannedNotice] = useState(
     () => sessionStorage.getItem('banned_notice') || ''
   );
+  const mountedRef = useRef(true);
 
-  const clearBannedNotice = () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const clearBannedNotice = useCallback(() => {
     sessionStorage.removeItem('banned_notice');
     setBannedNotice('');
-  };
+  }, []);
 
-  // Completely purge all in-memory, localStorage, and sessionStorage auth tokens
-  const purgeSession = async (noticeMsg) => {
+  // Purge in-memory and local auth tokens (used on confirmed ban or explicit logout cleanup)
+  const purgeSession = useCallback(async (noticeMsg) => {
     try {
       if (noticeMsg) {
         sessionStorage.setItem('banned_notice', noticeMsg);
-        setBannedNotice(noticeMsg);
+        if (mountedRef.current) setBannedNotice(noticeMsg);
       }
-      setUser(null);
-      setProfile(null);
+      if (mountedRef.current) {
+        setUser(null);
+        setProfile(null);
+        setProfileError('');
+      }
+      writeCachedProfile(null);
       await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
-      
-      // Wipe all Supabase auth storage tokens
+
       Object.keys(localStorage).forEach((key) => {
         if (key.startsWith('sb-') || key.includes('auth-token') || key.includes('supabase')) {
           localStorage.removeItem(key);
         }
       });
       Object.keys(sessionStorage).forEach((key) => {
-        if (key !== 'banned_notice' && (key.startsWith('sb-') || key.includes('auth-token') || key.includes('supabase'))) {
+        if (
+          key !== 'banned_notice' &&
+          (key.startsWith('sb-') || key.includes('auth-token') || key.includes('supabase'))
+        ) {
           sessionStorage.removeItem(key);
         }
       });
     } catch (e) {
       console.error('Error purging session:', e);
     }
-  };
+  }, []);
 
-  // Fetch the public profile for a given auth user
-  const fetchProfile = async (authUser) => {
-    if (!authUser) {
-      setUser(null);
-      setProfile(null);
-      return null;
-    }
-
-    try {
-      const { data } = await axiosClient.get(
-        `/rest/v1/profiles?id=eq.${authUser.id}&select=*`,
-        { headers: { Accept: 'application/vnd.pgrst.object+json' } }
-      );
-
-      // Check if user is banned
-      if (data?.is_banned) {
-        console.warn('User account is banned. Completely purging session.');
-        await purgeSession('Your account has been suspended by an administrator. Access is revoked.');
-        return null;
+  // Fetch public profile for an auth user.
+  // Returns { status: 'ok' | 'banned' | 'missing' | 'error', profile }
+  const fetchProfile = useCallback(
+    async (authUser, accessTokenOverride) => {
+      if (!authUser) {
+        if (mountedRef.current) {
+          setUser(null);
+          setProfile(null);
+          setProfileError('');
+        }
+        writeCachedProfile(null);
+        return { status: 'missing', profile: null };
       }
 
-      setProfile(data);
-      return data;
-    } catch (err) {
-      console.error('Failed to fetch profile:', err);
-      setProfile(null);
-      return null;
-    }
-  };
+      try {
+        const headers = { Accept: 'application/vnd.pgrst.object+json' };
+        if (accessTokenOverride) {
+          headers.Authorization = `Bearer ${accessTokenOverride}`;
+        }
+
+        const { data } = await axiosClient.get(
+          `/rest/v1/profiles?id=eq.${authUser.id}&select=id,username,email,avatar_url,role,is_pro,is_banned,xp_total,xp_weekly,level,daily_streak,created_at`,
+          { headers }
+        );
+
+        if (data?.is_banned) {
+          console.warn('User account is banned. Purging session.');
+          await purgeSession(
+            'Your account has been suspended by an administrator. Access is revoked.'
+          );
+          return { status: 'banned', profile: null };
+        }
+
+        if (mountedRef.current) {
+          setProfile(data);
+          setProfileError('');
+        }
+        writeCachedProfile(data);
+        return { status: 'ok', profile: data };
+      } catch (err) {
+        const statusCode = err.response?.status;
+        if (statusCode === 406 || statusCode === 404) {
+          // Profile row missing (e.g., new signup trigger still running)
+          console.warn('Profile row not found yet for user:', authUser.id);
+          if (mountedRef.current) setProfileError('');
+          return { status: 'missing', profile: null };
+        }
+
+        // Transient network / server / offline error — do NOT tell user they are banned!
+        console.error('Failed to fetch profile:', err);
+        const cached = readCachedProfile(authUser.id);
+        if (mountedRef.current) {
+          if (cached && !cached.is_banned) {
+            setProfile(cached);
+          }
+          setProfileError('Unable to reach server. Some profile data may be cached offline.');
+        }
+        return { status: 'error', profile: cached };
+      }
+    },
+    [purgeSession]
+  );
 
   useEffect(() => {
-    // 1. Check for existing session on mount
     const initSession = async () => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
 
-      if (session?.user) {
-        const prof = await fetchProfile(session.user);
-        if (prof && !prof.is_banned) {
-          setUser(session.user);
-        } else {
-          await purgeSession('Your account has been suspended by an administrator. Access is revoked.');
+        if (session?.user) {
+          const result = await fetchProfile(session.user, session.access_token);
+          if (result.status !== 'banned' && mountedRef.current) {
+            setUser(session.user);
+          }
+        } else if (mountedRef.current) {
+          setUser(null);
+          setProfile(null);
         }
-      } else {
-        setUser(null);
+      } catch (err) {
+        console.error('Error initializing session:', err);
+      } finally {
+        if (mountedRef.current) setLoading(false);
       }
-
-      setLoading(false);
     };
 
     initSession();
 
-    // 2. Listen for auth state changes (login, logout, token refresh)
+    // Defer async profile fetches outside the Supabase auth lock to prevent deadlocks
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       const currentUser = session?.user ?? null;
 
-      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-        if (currentUser) {
-          const prof = await fetchProfile(currentUser);
-          if (prof && !prof.is_banned) {
-            setUser(currentUser);
-          } else {
-            await purgeSession('Your account has been suspended by an administrator. Access is revoked.');
-          }
+      if (event === 'SIGNED_OUT') {
+        if (mountedRef.current) {
+          setUser(null);
+          setProfile(null);
+          setProfileError('');
         }
-      } else if (event === 'SIGNED_OUT') {
-        setUser(null);
-        setProfile(null);
-      } else {
+        writeCachedProfile(null);
+        return;
+      }
+
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        if (currentUser) {
+          if (mountedRef.current) setUser(currentUser);
+          const token = session?.access_token;
+          setTimeout(() => {
+            fetchProfile(currentUser, token);
+          }, 0);
+        }
+        return;
+      }
+
+      if (event === 'INITIAL_SESSION' && currentUser && mountedRef.current) {
         setUser(currentUser);
       }
     });
 
     return () => subscription.unsubscribe();
-  }, []);
+  }, [fetchProfile]);
 
-  // 3. Realtime subscription to profile updates (instant ban / role / pro updates)
+  // Realtime subscription to profile updates (instant ban / role / pro updates)
   useEffect(() => {
     if (!user?.id) return;
 
@@ -146,19 +234,21 @@ export function AuthProvider({ children }) {
         },
         async (payload) => {
           if (payload.new?.is_banned) {
-            console.warn('Realtime: User banned. Forcefully purging session.');
-            await purgeSession('Your account has been suspended by an administrator. Access is revoked.');
-          } else {
-            setProfile(payload.new);
+            await purgeSession(
+              'Your account has been suspended by an administrator. Access is revoked.'
+            );
+          } else if (payload.new) {
+            const { security_answer: _sa, security_question: _sq, ...safeNew } = payload.new;
+            setProfile(safeNew);
+            writeCachedProfile(safeNew);
           }
         }
       )
       .subscribe();
 
-    // Check profile on tab focus / visibility change
-    const onVisibilityChange = async () => {
+    const onVisibilityChange = () => {
       if (document.visibilityState === 'visible' && user?.id) {
-        await fetchProfile(user);
+        fetchProfile(user);
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -167,9 +257,8 @@ export function AuthProvider({ children }) {
       supabase.removeChannel(channel);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [user?.id]);
+  }, [user, fetchProfile, purgeSession]);
 
-  // Auth helpers
   const signIn = async (email, password) => {
     clearBannedNotice();
     const { data, error } = await supabase.auth.signInWithPassword({
@@ -179,10 +268,11 @@ export function AuthProvider({ children }) {
     if (error) throw error;
 
     if (data?.user) {
-      const prof = await fetchProfile(data.user);
-      if (prof?.is_banned || !prof) {
-        await purgeSession('Your account has been banned/suspended by an administrator. Please contact support.');
-        throw new Error('Your account has been banned/suspended by an administrator. Please contact support.');
+      const result = await fetchProfile(data.user, data.session?.access_token);
+      if (result.status === 'banned') {
+        throw new Error(
+          'Your account has been suspended by an administrator. Please contact support.'
+        );
       }
       setUser(data.user);
     }
@@ -205,6 +295,7 @@ export function AuthProvider({ children }) {
 
   const signOut = async () => {
     clearBannedNotice();
+    writeCachedProfile(null);
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
   };
@@ -213,12 +304,16 @@ export function AuthProvider({ children }) {
     user,
     profile,
     loading,
+    profileError,
     bannedNotice,
     clearBannedNotice,
     signIn,
     signUp,
     signOut,
-    refreshProfile: () => fetchProfile(user),
+    refreshProfile: async () => {
+      const res = await fetchProfile(user);
+      return res.profile;
+    },
     isAdmin: profile?.role === 'admin',
     isPro: profile?.is_pro === true,
   };
@@ -226,10 +321,6 @@ export function AuthProvider({ children }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-/**
- * Hook to access the auth context.
- * Must be used inside <AuthProvider>.
- */
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) {

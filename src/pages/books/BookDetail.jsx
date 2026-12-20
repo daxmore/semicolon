@@ -3,16 +3,18 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useBook } from '../../hooks/useBooks';
 import { useAuth } from '../../contexts/AuthContext';
 import { axiosClient } from '../../lib/axiosClient';
+import { getSafeUrl } from '../../lib/sanitize';
+import { pdfService } from '../../services/pdfService';
+import { shareService } from '../../services/shareService';
 import { 
   BookOpen, 
   Download, 
   ArrowLeft, 
   ThumbsUp, 
   ThumbsDown, 
-  Sparkles, 
   Lock, 
   ExternalLink,
-  CheckCircle2,
+  Share2,
   AlertCircle
 } from 'lucide-react';
 
@@ -66,7 +68,7 @@ export default function BookDetail() {
     }
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!user) {
       navigate('/login');
       return;
@@ -76,8 +78,38 @@ export default function BookDetail() {
       return;
     }
 
-    // Pro download url
-    window.open(book.private_path, '_blank');
+    const safeUrl = getSafeUrl(book.private_path, false);
+    if (!safeUrl) {
+      setToast('Invalid document URL.');
+      setTimeout(() => setToast(''), 3000);
+      return;
+    }
+
+    try {
+      await pdfService.downloadPdf({
+        url: safeUrl,
+        title: book.title,
+        id: book.id,
+        type: 'book',
+      });
+      setToast('Book download started / saved offline!');
+    } catch (err) {
+      console.error(err);
+      setToast(err.message || 'Download failed.');
+    }
+    setTimeout(() => setToast(''), 3000);
+  };
+
+  const handleShare = async () => {
+    try {
+      await shareService.shareResource({
+        title: book.title,
+        type: 'book',
+        id: book.id,
+      });
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   if (isLoading) {
@@ -150,21 +182,19 @@ export default function BookDetail() {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 pt-4 border-t border-zinc-100">
-          <a
-            href={book.private_path}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 text-white font-semibold text-xs shadow-md shadow-indigo-500/20 hover:bg-indigo-700 transition"
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-4 border-t border-zinc-100">
+          <button
+            onClick={() => pdfService.openPdf(book.private_path)}
+            className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 text-white font-semibold text-xs shadow-md shadow-indigo-500/20 hover:bg-indigo-700 transition min-h-[44px]"
           >
             <BookOpen className="h-4 w-4" />
             Read Online
             <ExternalLink className="h-3.5 w-3.5 opacity-70" />
-          </a>
+          </button>
 
           <button
             onClick={handleDownload}
-            className={`flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-xs border transition ${
+            className={`flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-xs border transition min-h-[44px] ${
               isPro
                 ? 'bg-amber-500 text-white border-amber-600 shadow-md shadow-amber-500/20 hover:bg-amber-600'
                 : 'bg-zinc-50 border-zinc-200 text-zinc-700 hover:bg-zinc-100'
@@ -178,10 +208,19 @@ export default function BookDetail() {
             ) : (
               <>
                 <Lock className="h-4 w-4 text-amber-500" />
-                <span>Unlock PDF Download</span>
-                <span className="text-[10px] font-bold text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded">PRO</span>
+                <span>Pro Coming Soon</span>
+                <span className="text-[10px] font-bold text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded">DEV</span>
               </>
             )}
+          </button>
+
+          <button
+            onClick={handleShare}
+            className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 font-semibold text-xs transition min-h-[44px]"
+            aria-label="Share book"
+          >
+            <Share2 className="h-4 w-4" />
+            <span className="sm:hidden">Share</span>
           </button>
         </div>
 

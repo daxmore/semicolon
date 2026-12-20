@@ -1,16 +1,36 @@
-# React + Vite
+# Semicolon — Developer Learning Platform (Web + Android)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Semicolon is a React 19 + Vite 8 + Supabase developer learning platform deployed on **Cloudflare Pages** (web) and packaged as a native **Android** application (`com.semicolon.app`) using **Capacitor 8** and **Gradle CLI**.
 
-Currently, two official plugins are available:
+## Quick Start (Web)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```powershell
+Copy-Item .env.example .env   # Fill in VITE_SUPABASE_ANON_KEY
+npm.cmd install
+npm.cmd run dev
+```
 
-## React Compiler
+Build & deploy:
+```powershell
+npm.cmd run build
+npm.cmd run lint
+npm.cmd run test
+npm.cmd run deploy
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Android Build (Capacitor 8 + Gradle, No Android Studio)
 
-## Expanding the Oxlint configuration
+See [ANDROID_SETUP.md](ANDROID_SETUP.md) for the complete Windows JDK 21 + Android SDK 36 + Gradle + ADB guide, Firebase Cloud Messaging (FCM) setup, and Supabase migration instructions.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+```powershell
+npm.cmd run cap:sync         # Build dist/ + sync android/
+npm.cmd run android:debug    # Build debug APK
+npm.cmd run android:install  # Install directly to USB-connected Android phone
+npm.cmd run android:release  # Build signed release APK
+npm.cmd run android:bundle   # Build signed Google Play AAB
+```
+
+## Security & Payments Notes
+- **Payments are currently disabled** (`We are currently in development — Payments & Pro plans coming soon`).
+- Database hardening migrations live in [supabase/migrations/001_security_rls_and_rpcs.sql](supabase/migrations/001_security_rls_and_rpcs.sql).
+- Never commit `.env`, `android/app/google-services.json`, or signing keystores (`.jks` / `.keystore`).

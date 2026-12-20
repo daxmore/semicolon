@@ -41,12 +41,18 @@ export default function Login() {
   };
 
   return (
-    <div className="antialiased bg-zinc-100 min-h-screen flex items-center justify-center p-4">
-      <div className="w-full max-w-5xl bg-white rounded-3xl shadow-2xl overflow-hidden flex min-h-[600px] border border-zinc-200">
+    <div className="antialiased bg-white lg:bg-zinc-100 min-h-[100dvh] flex items-stretch lg:items-center justify-center p-0 lg:p-4">
+      <div className="w-full max-w-5xl bg-white rounded-none lg:rounded-3xl shadow-none lg:shadow-2xl overflow-hidden flex min-h-[100dvh] lg:min-h-[600px] border-0 lg:border lg:border-zinc-200">
         
         {/* Left Side - Form */}
-        <div className="w-full lg:w-1/2 p-10 lg:p-16 flex flex-col justify-between">
-          <div>
+        <div
+          className="w-full lg:w-1/2 px-7 pt-12 pb-8 lg:p-16 flex flex-col justify-between"
+          style={{
+            paddingTop: 'max(3rem, calc(env(safe-area-inset-top, 0px) + 2rem))',
+            paddingBottom: 'max(2rem, calc(env(safe-area-inset-bottom, 0px) + 1.5rem))',
+          }}
+        >
+          <div className="my-auto lg:my-0">
             {/* Logo */}
             <div className="mb-8">
               <Logo className="h-7 w-auto" />
@@ -97,13 +103,14 @@ export default function Login() {
             {/* Form */}
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
               <div>
-                <label className="block text-xs font-medium text-zinc-600 mb-1">Username</label>
+                <label className="block text-xs font-medium text-zinc-600 mb-1">Email</label>
                 <input 
-                  type="text" 
+                  type="email" 
+                  autoComplete="email"
                   {...register('email')}
                   required
                   className="input-underline w-full text-zinc-900 text-sm"
-                  placeholder="Enter your username"
+                  placeholder="Enter your email"
                 />
                 {errors.email && (
                   <p className="text-red-500 text-[11px] mt-1">{errors.email.message}</p>

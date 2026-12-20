@@ -16,43 +16,52 @@ import {
   ArrowRight
 } from 'lucide-react';
 
+async function fetchExactCount(path) {
+  const res = await axiosClient.head(path, {
+    headers: { Prefer: 'count=exact' },
+  });
+  const range = res.headers?.['content-range'] || '';
+  const total = range.split('/')[1];
+  return total && total !== '*' ? parseInt(total, 10) : 0;
+}
+
 export default function AdminDashboard() {
   const { data: stats, isLoading } = useQuery({
     queryKey: ['admin_overview_stats'],
     queryFn: async () => {
       const [
-        usersRes,
-        booksRes,
-        papersRes,
-        videosRes,
-        postsRes,
-        reportsRes,
-        requestsRes,
+        totalUsers,
+        proUsers,
+        totalBooks,
+        totalPapers,
+        totalVideos,
+        totalPosts,
+        pendingReports,
+        pendingRequests,
         subsRes,
       ] = await Promise.all([
-        axiosClient.get('/rest/v1/profiles?role=neq.admin&select=id,is_pro'),
-        axiosClient.get('/rest/v1/books?select=id'),
-        axiosClient.get('/rest/v1/papers?select=id'),
-        axiosClient.get('/rest/v1/videos?select=id'),
-        axiosClient.get('/rest/v1/community_posts?select=id'),
-        axiosClient.get('/rest/v1/community_reports?status=eq.pending&select=id'),
-        axiosClient.get('/rest/v1/material_requests?status=eq.pending&select=id'),
-        axiosClient.get('/rest/v1/subscriptions?select=amount'),
+        fetchExactCount('/rest/v1/profiles?role=neq.admin&select=id').catch(() => 0),
+        fetchExactCount('/rest/v1/profiles?role=neq.admin&is_pro=eq.true&select=id').catch(() => 0),
+        fetchExactCount('/rest/v1/books?select=id').catch(() => 0),
+        fetchExactCount('/rest/v1/papers?select=id').catch(() => 0),
+        fetchExactCount('/rest/v1/videos?select=id').catch(() => 0),
+        fetchExactCount('/rest/v1/community_posts?select=id').catch(() => 0),
+        fetchExactCount('/rest/v1/community_reports?status=eq.pending&select=id').catch(() => 0),
+        fetchExactCount('/rest/v1/material_requests?status=eq.pending&select=id').catch(() => 0),
+        axiosClient.get('/rest/v1/subscriptions?select=amount').catch(() => ({ data: [] })),
       ]);
 
-      const users = usersRes.data || [];
-      const proUsers = users.filter((u) => u.is_pro).length;
       const totalRevenue = (subsRes.data || []).reduce((acc, s) => acc + (s.amount || 0), 0);
 
       return {
-        totalUsers: users.length,
+        totalUsers,
         proUsers,
-        totalBooks: booksRes.data?.length || 0,
-        totalPapers: papersRes.data?.length || 0,
-        totalVideos: videosRes.data?.length || 0,
-        totalPosts: postsRes.data?.length || 0,
-        pendingReports: reportsRes.data?.length || 0,
-        pendingRequests: requestsRes.data?.length || 0,
+        totalBooks,
+        totalPapers,
+        totalVideos,
+        totalPosts,
+        pendingReports,
+        pendingRequests,
         totalRevenue,
       };
     },

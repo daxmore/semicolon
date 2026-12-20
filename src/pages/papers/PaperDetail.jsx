@@ -3,6 +3,9 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { usePaper } from '../../hooks/usePapers';
 import { useAuth } from '../../contexts/AuthContext';
 import { axiosClient } from '../../lib/axiosClient';
+import { getSafeUrl } from '../../lib/sanitize';
+import { pdfService } from '../../services/pdfService';
+import { shareService } from '../../services/shareService';
 import { 
   FileText, 
   Download, 
@@ -11,7 +14,7 @@ import {
   ThumbsDown, 
   Lock, 
   ExternalLink,
-  CheckCircle2,
+  Share2,
   AlertCircle
 } from 'lucide-react';
 
@@ -64,7 +67,7 @@ export default function PaperDetail() {
     }
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!user) {
       navigate('/login');
       return;
@@ -73,7 +76,37 @@ export default function PaperDetail() {
       navigate('/pricing');
       return;
     }
-    window.open(paper.private_path, '_blank');
+    const safeUrl = getSafeUrl(paper.private_path, false);
+    if (!safeUrl) {
+      setToast('Invalid document URL.');
+      setTimeout(() => setToast(''), 3000);
+      return;
+    }
+    try {
+      await pdfService.downloadPdf({
+        url: safeUrl,
+        title: paper.title,
+        id: paper.id,
+        type: 'paper',
+      });
+      setToast('Paper download started / saved offline!');
+    } catch (err) {
+      console.error(err);
+      setToast(err.message || 'Download failed.');
+    }
+    setTimeout(() => setToast(''), 3000);
+  };
+
+  const handleShare = async () => {
+    try {
+      await shareService.shareResource({
+        title: paper.title,
+        type: 'paper',
+        id: paper.id,
+      });
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   if (isLoading) {
@@ -132,21 +165,19 @@ export default function PaperDetail() {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 pt-2">
-          <a
-            href={paper.private_path}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 text-white font-semibold text-xs shadow-md shadow-indigo-500/20 hover:bg-indigo-700 transition"
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+          <button
+            onClick={() => pdfService.openPdf(paper.private_path)}
+            className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 text-white font-semibold text-xs shadow-md shadow-indigo-500/20 hover:bg-indigo-700 transition min-h-[44px]"
           >
             <FileText className="h-4 w-4" />
             Read Paper
             <ExternalLink className="h-3.5 w-3.5 opacity-70" />
-          </a>
+          </button>
 
           <button
             onClick={handleDownload}
-            className={`flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-xs border transition ${
+            className={`flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold text-xs border transition min-h-[44px] ${
               isPro
                 ? 'bg-amber-500 text-white border-amber-600 shadow-md shadow-amber-500/20 hover:bg-amber-600'
                 : 'bg-zinc-50 border-zinc-200 text-zinc-700 hover:bg-zinc-100'
@@ -160,10 +191,19 @@ export default function PaperDetail() {
             ) : (
               <>
                 <Lock className="h-4 w-4 text-amber-500" />
-                <span>Unlock PDF Download</span>
-                <span className="text-[10px] font-bold text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded">PRO</span>
+                <span>Pro Coming Soon</span>
+                <span className="text-[10px] font-bold text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded">DEV</span>
               </>
             )}
+          </button>
+
+          <button
+            onClick={handleShare}
+            className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 font-semibold text-xs transition min-h-[44px]"
+            aria-label="Share paper"
+          >
+            <Share2 className="h-4 w-4" />
+            <span className="sm:hidden">Share</span>
           </button>
         </div>
 

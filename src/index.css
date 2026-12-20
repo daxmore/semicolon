@@ -1,5 +1,28 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Rubik:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400;1,600&display=swap');
 @import "tailwindcss";
+
+@theme {
+  --color-bg-primary: #FAFAFA;
+  --color-bg-secondary: #F4F4F5;
+  --color-bg-tertiary: #E4E4E7;
+  --color-bg-accent: #EEF2FF;
+  --color-bg-card: #FFFFFF;
+
+  --color-brand-50: #EEF2FF;
+  --color-brand-100: #E0E7FF;
+  --color-brand-200: #C7D2FE;
+  --color-brand-300: #A5B4FC;
+  --color-brand-400: #818CF8;
+  --color-brand-500: #6366F1;
+  --color-brand-600: #4F46E5;
+  --color-brand-700: #4338CA;
+  --color-brand-800: #3730A3;
+  --color-brand-900: #312E81;
+
+  --font-sans: 'Inter', sans-serif;
+  --font-heading: 'Rubik', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --font-serif: 'Cormorant Garamond', serif;
+}
 
 :root {
   --bg-primary: #FAFAFA;
@@ -478,4 +501,18 @@ pre,
 .custom-scrollbar::-webkit-scrollbar-thumb {
   background-color: #E4E4E7;
   border-radius: 20px;
+}
+
+/* Safe-area & Android edge-to-edge helpers */
+.safe-area-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+header.sticky {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+footer {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 4rem);
 }

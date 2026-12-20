@@ -1,6 +1,6 @@
 import React from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { Check, Sparkles } from 'lucide-react';
+import { Check, Sparkles, Construction } from 'lucide-react';
 
 export default function Pricing() {
   const { isPro } = useAuth();
@@ -8,7 +8,7 @@ export default function Pricing() {
   return (
     <div className="antialiased bg-[#FAFAFA]">
       {/* Hero Section */}
-      <section className="relative pt-10 pb-24 overflow-hidden">
+      <section className="relative pt-10 pb-16 overflow-hidden">
         <div className="absolute inset-0 -z-10">
           <div className="absolute top-0 left-1/3 w-96 h-96 bg-indigo-200/30 rounded-full blur-3xl"></div>
           <div className="absolute bottom-0 right-1/3 w-80 h-80 bg-teal-200/30 rounded-full blur-3xl"></div>
@@ -19,12 +19,17 @@ export default function Pricing() {
             <Sparkles className="h-4 w-4 text-indigo-600" />
             Simple Pricing
           </span>
-          <h1 className="text-5xl md:text-6xl font-bold text-zinc-900 mb-6 tracking-tight">
+          <h1 className="text-4xl md:text-6xl font-bold text-zinc-900 mb-6 tracking-tight">
             Unlock <span className="bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">Full Access</span>
           </h1>
-          <p className="text-xl text-zinc-500 max-w-2xl mx-auto">
+          <p className="text-lg md:text-xl text-zinc-500 max-w-2xl mx-auto">
             Choose the plan that fits your learning needs. Upgrade to Pro for exclusive features and priority support.
           </p>
+
+          <div className="mt-8 max-w-2xl mx-auto p-4 rounded-2xl bg-amber-50 border border-amber-200/80 text-amber-900 flex flex-col sm:flex-row items-center justify-center gap-3 text-sm font-medium">
+            <Construction className="h-5 w-5 text-amber-600 shrink-0" />
+            <span>We are currently in development — Payments &amp; Pro plans coming soon.</span>
+          </div>
         </div>
       </section>
 
@@ -139,9 +144,9 @@ export default function Pricing() {
               ) : (
                 <button 
                   disabled
-                  className="relative z-10 w-full py-4 bg-white/80 text-indigo-700/60 font-semibold rounded-xl cursor-not-allowed shadow-md opacity-80 backdrop-blur"
+                  className="relative z-10 w-full py-4 bg-white/80 text-indigo-900/70 font-semibold rounded-xl cursor-not-allowed shadow-md opacity-90 backdrop-blur min-h-[44px]"
                 >
-                  Coming Soon
+                  In Development — Coming Soon
                 </button>
               )}
             </div>

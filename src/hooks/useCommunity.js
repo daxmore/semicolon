@@ -1,24 +1,32 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { axiosClient } from '../lib/axiosClient';
+import { escapePostgrestFilter } from '../lib/sanitize';
 
 /**
- * Fetch community posts with category and sort ('new', 'top', 'hot')
+ * Fetch community posts with category, authorId, search, and sort ('new', 'top', 'hot')
  */
-export function useCommunityPosts({ category, sort = 'new', search } = {}) {
+export function useCommunityPosts({ category, authorId, sort = 'new', search } = {}) {
   return useQuery({
-    queryKey: ['community_posts', { category, sort, search }],
+    queryKey: ['community_posts', { category, authorId, sort, search }],
     queryFn: async () => {
       let order = 'created_at.desc';
       if (sort === 'top') order = 'upvotes.desc,created_at.desc';
 
       let query = `/rest/v1/community_posts?select=*,profiles:user_id(id,username,avatar_url,is_pro,level)&order=${order}`;
 
+      if (authorId) {
+        query += `&user_id=eq.${encodeURIComponent(authorId)}`;
+      }
+
       if (category && category !== 'All') {
         query += `&category=eq.${encodeURIComponent(category)}`;
       }
 
       if (search) {
-        query += `&or=(title.ilike.*${encodeURIComponent(search)}*,description.ilike.*${encodeURIComponent(search)}*)`;
+        const safe = escapePostgrestFilter(search);
+        if (safe) {
+          query += `&or=(title.ilike.*${encodeURIComponent(safe)}*,description.ilike.*${encodeURIComponent(safe)}*)`;
+        }
       }
 
       const { data } = await axiosClient.get(query);
@@ -171,22 +179,33 @@ export function useCommunityMutations() {
     },
   });
 
-  // Vote Post (with instant optimistic update & exact DB sync)
+  // Vote Post (uses atomic RPC if deployed, falls back to reaction table sync)
   const votePost = useMutation({
     mutationFn: async ({ postId, userId, type, currentReaction }) => {
+      try {
+        const { data: rpcData } = await axiosClient.post('/rest/v1/rpc/vote_community_post', {
+          p_post_id: Number(postId),
+          p_reaction_type: type,
+        });
+        const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+        if (row && typeof row.upvotes === 'number') {
+          return { postId, upvotes: row.upvotes, downvotes: row.downvotes };
+        }
+      } catch (rpcErr) {
+        // Only fall back when the RPC function hasn't been deployed yet (404)
+        if (rpcErr.response?.status !== 404) throw rpcErr;
+      }
+
       if (currentReaction === type) {
-        // Toggle OFF (unvote)
         await axiosClient.delete(
           `/rest/v1/community_reactions?user_id=eq.${userId}&post_id=eq.${postId}`
         );
       } else if (currentReaction) {
-        // Switch Vote
         await axiosClient.patch(
           `/rest/v1/community_reactions?user_id=eq.${userId}&post_id=eq.${postId}`,
           { reaction_type: type }
         );
       } else {
-        // New Vote
         await axiosClient.post('/rest/v1/community_reactions', {
           user_id: userId,
           post_id: postId,
@@ -194,7 +213,6 @@ export function useCommunityMutations() {
         });
       }
 
-      // Re-calculate true counts directly from community_reactions to ensure 100% database accuracy
       const { data: allReactions } = await axiosClient.get(
         `/rest/v1/community_reactions?post_id=eq.${postId}&select=reaction_type`
       );

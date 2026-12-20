@@ -3,104 +3,69 @@ import { axiosClient } from '../lib/axiosClient';
 import { SYSTEM_CATEGORIES } from '../lib/utils';
 
 const CATEGORIES_STORAGE_KEY = 'semicolon_custom_categories';
-const TOPIC_REQUESTS_KEY = 'semicolon_topic_requests';
 
-// Initial default topic requests for demo/testing
-const DEFAULT_TOPIC_REQUESTS = [
-  {
-    id: 1,
-    topic_name: 'Rust Systems Programming',
-    reason: 'Many students are learning low-level memory safety and want dedicated resources and discussions for Rust.',
-    purpose: 'Share crates, memory safety guides, and embedded development tutorials.',
-    user_id: null,
-    username: 'vansh',
-    status: 'pending',
-    created_at: new Date(Date.now() - 3600000 * 24).toISOString(),
-  },
-  {
-    id: 2,
-    topic_name: 'Quantum Computing',
-    reason: 'Quantum algorithms and Qiskit tutorials are emerging and need a dedicated place.',
-    purpose: 'Study groups for IBM Qiskit and quantum circuits.',
-    user_id: null,
-    username: 'dax',
-    status: 'pending',
-    created_at: new Date(Date.now() - 3600000 * 48).toISOString(),
-  },
-];
-
-// Helper to get local stored categories
-export function getStoredCategories() {
+function readCachedCategories() {
   try {
     const custom = localStorage.getItem(CATEGORIES_STORAGE_KEY);
     if (custom) {
       const parsed = JSON.parse(custom);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
-    localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(SYSTEM_CATEGORIES));
-    return SYSTEM_CATEGORIES;
   } catch {
-    return SYSTEM_CATEGORIES;
+    // ignore storage errors
   }
+  return SYSTEM_CATEGORIES;
 }
 
-// Helper to get topic requests
-export function getStoredTopicRequests() {
+function writeCachedCategories(categories) {
   try {
-    const list = JSON.parse(localStorage.getItem(TOPIC_REQUESTS_KEY));
-    if (Array.isArray(list) && list.length > 0) return list;
-    localStorage.setItem(TOPIC_REQUESTS_KEY, JSON.stringify(DEFAULT_TOPIC_REQUESTS));
-    return DEFAULT_TOPIC_REQUESTS;
+    localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(categories));
   } catch {
-    return DEFAULT_TOPIC_REQUESTS;
+    // ignore storage errors
   }
 }
 
 /**
- * Hook to fetch all categories (defaults + admin custom added)
+ * Fetch categories from Supabase, caching the latest result for offline access.
+ * Falls back to SYSTEM_CATEGORIES only if the table is empty or unreachable.
  */
 export function useCommunityCategories() {
   return useQuery({
     queryKey: ['community_categories'],
     queryFn: async () => {
-      // 1. Try fetching from remote categories table if exists
       try {
         const { data } = await axiosClient.get('/rest/v1/categories?select=*&order=name.asc');
-        if (data && data.length > 0) {
+        if (Array.isArray(data) && data.length > 0) {
           const names = data.map((c) => c.name);
+          writeCachedCategories(names);
           return names;
         }
       } catch (err) {
-        // Fallback to local persisted store
+        console.warn('Unable to load remote categories; using cached list:', err.message);
       }
-      return getStoredCategories();
+      return readCachedCategories();
     },
-    staleTime: 0,
+    staleTime: 1000 * 60 * 5,
   });
 }
 
 /**
- * Hook to fetch all user topic/community requests for Admin
+ * Fetch user topic/community requests from Supabase (no mock fallback data).
  */
 export function useTopicRequests() {
   return useQuery({
     queryKey: ['topic_requests'],
     queryFn: async () => {
-      try {
-        const { data } = await axiosClient.get(
-          '/rest/v1/topic_requests?select=*,profiles(username,email)&order=created_at.desc'
-        );
-        if (data && data.length > 0) return data;
-      } catch (err) {
-        // Fallback to local persisted store
-      }
-      return getStoredTopicRequests();
+      const { data } = await axiosClient.get(
+        '/rest/v1/topic_requests?select=*,profiles(username,email)&order=created_at.desc'
+      );
+      return Array.isArray(data) ? data : [];
     },
   });
 }
 
 /**
- * Categories & Topic Requests Mutations
+ * Categories & Topic Requests Mutations (URL-encoded & persisted to Supabase).
  */
 export function useCategoryMutations() {
   const queryClient = useQueryClient();
@@ -111,16 +76,11 @@ export function useCategoryMutations() {
         const trimmed = categoryName.trim();
         if (!trimmed) throw new Error('Category name cannot be empty');
 
-        try {
-          await axiosClient.post('/rest/v1/categories', { name: trimmed });
-        } catch {
-          // Fallback
-        }
+        await axiosClient.post('/rest/v1/categories', { name: trimmed });
 
-        const current = getStoredCategories();
+        const current = readCachedCategories();
         if (!current.includes(trimmed)) {
-          const updated = [...current, trimmed];
-          localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(updated));
+          writeCachedCategories([...current, trimmed]);
         }
         return trimmed;
       },
@@ -134,15 +94,13 @@ export function useCategoryMutations() {
         const trimmed = newName.trim();
         if (!trimmed) throw new Error('Category name cannot be empty');
 
-        try {
-          await axiosClient.patch(`/rest/v1/categories?name=eq.${oldName}`, { name: trimmed });
-        } catch {
-          // Fallback
-        }
+        await axiosClient.patch(
+          `/rest/v1/categories?name=eq.${encodeURIComponent(oldName)}`,
+          { name: trimmed }
+        );
 
-        const current = getStoredCategories();
-        const updated = current.map((c) => (c === oldName ? trimmed : c));
-        localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(updated));
+        const current = readCachedCategories();
+        writeCachedCategories(current.map((c) => (c === oldName ? trimmed : c)));
         return { oldName, newName: trimmed };
       },
       onSuccess: () => {
@@ -152,15 +110,12 @@ export function useCategoryMutations() {
 
     deleteCategory: useMutation({
       mutationFn: async (categoryName) => {
-        try {
-          await axiosClient.delete(`/rest/v1/categories?name=eq.${categoryName}`);
-        } catch {
-          // Fallback
-        }
+        await axiosClient.delete(
+          `/rest/v1/categories?name=eq.${encodeURIComponent(categoryName)}`
+        );
 
-        const current = getStoredCategories();
-        const updated = current.filter((c) => c !== categoryName);
-        localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(updated));
+        const current = readCachedCategories();
+        writeCachedCategories(current.filter((c) => c !== categoryName));
         return categoryName;
       },
       onSuccess: () => {
@@ -170,26 +125,19 @@ export function useCategoryMutations() {
 
     submitTopicRequest: useMutation({
       mutationFn: async ({ topic_name, reason, purpose, user_id, username }) => {
-        const newReq = {
-          id: Date.now(),
+        const payload = {
           topic_name: topic_name.trim(),
           reason: reason.trim(),
           purpose: purpose.trim(),
           user_id: user_id || null,
           username: username || 'User',
           status: 'pending',
-          created_at: new Date().toISOString(),
         };
 
-        try {
-          await axiosClient.post('/rest/v1/topic_requests', newReq);
-        } catch {
-          const existing = getStoredTopicRequests();
-          const updated = [newReq, ...existing];
-          localStorage.setItem(TOPIC_REQUESTS_KEY, JSON.stringify(updated));
-        }
-
-        return newReq;
+        const { data } = await axiosClient.post('/rest/v1/topic_requests', payload, {
+          headers: { Prefer: 'return=representation' },
+        });
+        return data?.[0] || payload;
       },
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: ['topic_requests'] });
@@ -198,29 +146,29 @@ export function useCategoryMutations() {
 
     updateTopicRequestStatus: useMutation({
       mutationFn: async ({ id, status, note, user_id, topic_name }) => {
-        // 1. Update topic request status
-        try {
-          await axiosClient.patch(`/rest/v1/topic_requests?id=eq.${id}`, { status, admin_note: note });
-        } catch {
-          // Fallback
-        }
+        // 1. Update topic request status in Supabase
+        await axiosClient.patch(`/rest/v1/topic_requests?id=eq.${encodeURIComponent(id)}`, {
+          status,
+          admin_note: note || null,
+        });
 
-        const existing = getStoredTopicRequests();
-        const updated = existing.map((r) =>
-          String(r.id) === String(id) ? { ...r, status, admin_note: note } : r
-        );
-        localStorage.setItem(TOPIC_REQUESTS_KEY, JSON.stringify(updated));
+        // 2. If approved, persist the new category in Supabase (avoid duplicate errors)
+        if (status === 'approved' && topic_name?.trim()) {
+          const trimmedTopic = topic_name.trim();
+          const { data: existing } = await axiosClient.get(
+            `/rest/v1/categories?name=eq.${encodeURIComponent(trimmedTopic)}&select=id`
+          );
+          if (!existing || existing.length === 0) {
+            await axiosClient.post('/rest/v1/categories', { name: trimmedTopic });
+          }
 
-        // 2. If approved, automatically add to categories list
-        if (status === 'approved' && topic_name) {
-          const current = getStoredCategories();
-          if (!current.includes(topic_name)) {
-            const newCats = [...current, topic_name];
-            localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(newCats));
+          const current = readCachedCategories();
+          if (!current.includes(trimmedTopic)) {
+            writeCachedCategories([...current, trimmedTopic]);
           }
         }
 
-        // 3. Send Notification to User
+        // 3. Notify requesting user
         if (user_id) {
           const defaultTitle =
             status === 'approved'
@@ -233,18 +181,17 @@ export function useCategoryMutations() {
               ? `Great news! Your request to add the "${topic_name}" community topic has been approved and is now active.`
               : `Thank you for your suggestion. After review, the request for "${topic_name}" was not approved at this time.`);
 
-          try {
-            await axiosClient.post('/rest/v1/notifications', {
-              user_id: user_id,
-              type: 'system',
-              title: defaultTitle,
-              message: defaultMessage,
-              link: status === 'approved' ? `/community?category=${encodeURIComponent(topic_name)}` : '/community',
-              is_read: false,
-            });
-          } catch (notifErr) {
-            console.warn('Failed to send notification via Supabase:', notifErr);
-          }
+          await axiosClient.post('/rest/v1/notifications', {
+            user_id,
+            type: 'system',
+            title: defaultTitle,
+            message: defaultMessage,
+            link:
+              status === 'approved'
+                ? `/community?category=${encodeURIComponent(topic_name)}`
+                : '/community',
+            is_read: false,
+          });
         }
 
         return { id, status };

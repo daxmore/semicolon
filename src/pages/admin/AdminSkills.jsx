@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { axiosClient } from '../../lib/axiosClient';
 import { Plus, Trash2, X, ChevronDown, ChevronRight, Layers, Edit2 } from 'lucide-react';
 import DeleteConfirmModal from '../../components/common/DeleteConfirmModal';
+import { sanitizeSvg } from '../../lib/sanitize';
 
 // ── Fixed tier definitions ────────────────────────────────────────────────────
 const DEFAULT_TIERS = [
@@ -58,7 +59,7 @@ function SvgPreview({ svgCode }) {
   return (
     <div
       className="w-full h-full flex items-center justify-center [&>svg]:h-6 [&>svg]:w-6"
-      dangerouslySetInnerHTML={{ __html: svgCode }}
+      dangerouslySetInnerHTML={{ __html: sanitizeSvg(svgCode) }}
     />
   );
 }
@@ -347,7 +348,7 @@ function SkillRow({ skill, expanded, onToggle, onEdit, onDelete }) {
             {skill.icon ? (
               <div
                 className="w-full h-full [&>svg]:w-full [&>svg]:h-full"
-                dangerouslySetInnerHTML={{ __html: skill.icon }}
+                dangerouslySetInnerHTML={{ __html: sanitizeSvg(skill.icon) }}
               />
             ) : (
               <Layers className="h-4 w-4" />

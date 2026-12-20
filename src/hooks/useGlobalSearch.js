@@ -1,15 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
 import { axiosClient } from '../lib/axiosClient';
+import { escapePostgrestFilter } from '../lib/sanitize';
 
 export function useGlobalSearch(query) {
   return useQuery({
     queryKey: ['global_search_modal', query],
     queryFn: async () => {
-      if (!query || !query.trim() || query.trim().length < 2) {
+      const safe = escapePostgrestFilter(query?.trim() || '');
+      if (!safe || safe.length < 2) {
         return [];
       }
 
-      const encoded = encodeURIComponent(query.trim());
+      const encoded = encodeURIComponent(safe);
 
       const [booksRes, papersRes, videosRes] = await Promise.all([
         axiosClient
@@ -30,6 +32,6 @@ export function useGlobalSearch(query) {
       return [...books, ...papers, ...videos];
     },
     enabled: Boolean(query && query.trim().length >= 2),
-    staleTime: 1000 * 60 * 2, // 2 mins
+    staleTime: 1000 * 60 * 2,
   });
 }

@@ -1,19 +1,37 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUserHistory } from '../../hooks/useGamification';
-import { useBooks } from '../../hooks/useBooks';
-import { usePapers } from '../../hooks/usePapers';
-import { useVideos } from '../../hooks/useVideos';
-import { BookOpen, FileText, Video, Sparkles, ArrowRight, Flame } from 'lucide-react';
+import { axiosClient } from '../../lib/axiosClient';
+import { BookOpen, FileText, Video, Sparkles, ArrowRight } from 'lucide-react';
+
+async function fetchExactCount(table) {
+  const res = await axiosClient.head(`/rest/v1/${table}?select=id`, {
+    headers: { Prefer: 'count=exact' },
+  });
+  const range = res.headers?.['content-range'] || '';
+  const total = range.split('/')[1];
+  return total && total !== '*' ? parseInt(total, 10) : 0;
+}
 
 export default function Dashboard() {
   const { profile, user, isPro, signOut } = useAuth();
   const navigate = useNavigate();
   const { data: history } = useUserHistory(user?.id);
-  const { data: books } = useBooks();
-  const { data: papers } = usePapers();
-  const { data: videos } = useVideos();
+
+  const { data: counts } = useQuery({
+    queryKey: ['dashboard_resource_counts'],
+    queryFn: async () => {
+      const [books, papers, videos] = await Promise.all([
+        fetchExactCount('books').catch(() => 0),
+        fetchExactCount('papers').catch(() => 0),
+        fetchExactCount('videos').catch(() => 0),
+      ]);
+      return { books, papers, videos };
+    },
+    staleTime: 1000 * 60 * 5,
+  });
 
   const handleLogout = async () => {
     await signOut();
@@ -88,7 +106,7 @@ export default function Dashboard() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-zinc-500 text-sm font-medium">Total Books</p>
-                  <p className="text-4xl font-bold text-zinc-900 mt-1">{books?.length || 0}</p>
+                  <p className="text-4xl font-bold text-zinc-900 mt-1">{counts?.books ?? 0}</p>
                 </div>
                 <div className="w-14 h-14 bg-indigo-100 rounded-2xl flex items-center justify-center">
                   <BookOpen className="h-7 w-7 text-indigo-600" />
@@ -105,7 +123,7 @@ export default function Dashboard() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-zinc-500 text-sm font-medium">Total Papers</p>
-                  <p className="text-4xl font-bold text-zinc-900 mt-1">{papers?.length || 0}</p>
+                  <p className="text-4xl font-bold text-zinc-900 mt-1">{counts?.papers ?? 0}</p>
                 </div>
                 <div className="w-14 h-14 bg-teal-100 rounded-2xl flex items-center justify-center">
                   <FileText className="h-7 w-7 text-teal-600" />
@@ -122,7 +140,7 @@ export default function Dashboard() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-zinc-500 text-sm font-medium">Total Videos</p>
-                  <p className="text-4xl font-bold text-zinc-900 mt-1">{videos?.length || 0}</p>
+                  <p className="text-4xl font-bold text-zinc-900 mt-1">{counts?.videos ?? 0}</p>
                 </div>
                 <div className="w-14 h-14 bg-rose-100 rounded-2xl flex items-center justify-center">
                   <Video className="h-7 w-7 text-rose-600" />

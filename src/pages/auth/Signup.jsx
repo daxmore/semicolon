@@ -4,19 +4,8 @@ import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
 import { useAuth } from '../../contexts/AuthContext';
-import { supabase } from '../../lib/supabaseClient';
 import Logo from '../../components/common/Logo';
-import { BookOpen, Users, ShieldCheck, ArrowLeft, ArrowRight, Check } from 'lucide-react';
-
-const SECURITY_QUESTIONS = [
-  "What was your first pet's name?",
-  "What city were you born in?",
-  "What is your mother's maiden name?",
-  "What was the name of your primary school?",
-  "What was your favorite teacher's name?",
-  "What was the make of your first car?",
-  "What is your favorite book or movie?"
-];
+import { BookOpen, Users, ShieldCheck, ArrowLeft } from 'lucide-react';
 
 const step1Schema = yup.object({
   username: yup
@@ -29,88 +18,34 @@ const step1Schema = yup.object({
   password: yup
     .string()
     .required('Password is required')
-    .min(6, 'Password must be at least 6 characters'),
-});
-
-const step2Schema = yup.object({
-  security_question: yup.string().required('Please select a security question'),
-  security_answer: yup.string().required('Please provide an answer to your security question'),
+    .min(6, 'Password must be at least 6 characters')
+    .matches(/[A-Z]/, 'Password must include at least one uppercase letter')
+    .matches(/[0-9]/, 'Password must include at least one number')
+    .matches(/[\W_]/, 'Password must include at least one special character'),
 });
 
 export default function Signup() {
   const { signUp } = useAuth();
   const navigate = useNavigate();
-  
-  const [step, setStep] = useState(1);
-  const [step1Data, setStep1Data] = useState(null);
+
   const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Step 1 Form
   const {
     register: registerStep1,
     handleSubmit: handleSubmitStep1,
     formState: { errors: errorsStep1 },
   } = useForm({
     resolver: yupResolver(step1Schema),
-    defaultValues: step1Data || {},
   });
 
-  // Step 2 Form
-  const {
-    register: registerStep2,
-    handleSubmit: handleSubmitStep2,
-    formState: { errors: errorsStep2 },
-  } = useForm({
-    resolver: yupResolver(step2Schema),
-  });
-
-  // Step 1 Submit -> Proceed to Step 2
-  const onStep1Submit = (values) => {
-    setServerError('');
-    setStep1Data(values);
-    setStep(2);
-  };
-
-  // Step 2 Submit -> Complete signup & persist user profile
-  const onStep2Submit = async (values) => {
+  // Create account securely via AuthContext (no plaintext security answers stored)
+  const onStep1Submit = async (values) => {
     try {
       setServerError('');
       setLoading(true);
-      
-      const payload = {
-        email: step1Data.email,
-        password: step1Data.password,
-        username: step1Data.username,
-        security_question: values.security_question,
-        security_answer: values.security_answer,
-      };
 
-      const { data, error } = await supabase.auth.signUp({
-        email: payload.email,
-        password: payload.password,
-        options: {
-          data: {
-            username: payload.username,
-            security_question: payload.security_question,
-            security_answer: payload.security_answer,
-          },
-        },
-      });
-
-      if (error) throw error;
-
-      // If user session is immediate or requires profile update
-      if (data?.user) {
-        await supabase
-          .from('profiles')
-          .update({
-            security_question: values.security_question,
-            security_answer: values.security_answer.trim().toLowerCase(),
-          })
-          .eq('id', data.user.id);
-      }
-
+      await signUp(values.email, values.password, values.username);
       navigate('/dashboard', { replace: true });
     } catch (err) {
       console.error(err);
@@ -121,12 +56,18 @@ export default function Signup() {
   };
 
   return (
-    <div className="antialiased bg-zinc-100 min-h-screen flex items-center justify-center p-4">
-      <div className="w-full max-w-5xl bg-white rounded-3xl shadow-2xl overflow-hidden flex min-h-[600px] border border-zinc-200">
+    <div className="antialiased bg-white lg:bg-zinc-100 min-h-[100dvh] flex items-stretch lg:items-center justify-center p-0 lg:p-4">
+      <div className="w-full max-w-5xl bg-white rounded-none lg:rounded-3xl shadow-none lg:shadow-2xl overflow-hidden flex min-h-[100dvh] lg:min-h-[600px] border-0 lg:border lg:border-zinc-200">
         
         {/* Left Side - Form */}
-        <div className="w-full lg:w-1/2 p-10 lg:p-16 flex flex-col justify-between">
-          <div>
+        <div
+          className="w-full lg:w-1/2 px-7 pt-12 pb-8 lg:p-16 flex flex-col justify-between"
+          style={{
+            paddingTop: 'max(3rem, calc(env(safe-area-inset-top, 0px) + 2rem))',
+            paddingBottom: 'max(2rem, calc(env(safe-area-inset-bottom, 0px) + 1.5rem))',
+          }}
+        >
+          <div className="my-auto lg:my-0">
             {/* Logo */}
             <div className="mb-8">
               <Logo className="h-7 w-auto" />
@@ -135,20 +76,14 @@ export default function Signup() {
             {/* Icon + Title side by side */}
             <div className="flex items-center gap-4 mb-6">
               <div className="w-12 h-12 bg-teal-600 rounded-2xl flex items-center justify-center flex-shrink-0 text-white shadow-md">
-                {step === 1 ? (
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-                  </svg>
-                ) : (
-                  <ShieldCheck className="h-6 w-6" />
-                )}
+                <ShieldCheck className="h-6 w-6" />
               </div>
               <div>
                 <h1 className="text-xl font-bold text-zinc-900 font-heading">
-                  {step === 1 ? 'Get Started' : 'Security Question'}
+                  Get Started
                 </h1>
                 <p className="text-zinc-500 text-xs mt-0.5">
-                  {step === 1 ? 'Step 1 of 2' : 'Step 2 of 2 — Account Recovery'}
+                  Create your Semicolon account
                 </p>
               </div>
             </div>
@@ -163,112 +98,61 @@ export default function Signup() {
             {/* Separator */}
             <div className="w-10 h-px bg-zinc-200 mb-6"></div>
 
-            {/* Step 1: Account Credentials */}
-            {step === 1 && (
-              <form onSubmit={handleSubmitStep1(onStep1Submit)} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-600 mb-1">Username</label>
-                  <input 
-                    type="text" 
-                    {...registerStep1('username')}
-                    required
-                    className="input-underline w-full text-zinc-900 text-sm"
-                    placeholder="Choose a username"
-                  />
-                  {errorsStep1.username && (
-                    <p className="text-red-500 text-[11px] mt-1">{errorsStep1.username.message}</p>
-                  )}
-                </div>
+            {/* Account Credentials */}
+            <form onSubmit={handleSubmitStep1(onStep1Submit)} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 mb-1">Username</label>
+                <input
+                  type="text"
+                  autoComplete="username"
+                  {...registerStep1('username')}
+                  required
+                  className="input-underline w-full text-zinc-900 text-sm min-h-[44px]"
+                  placeholder="Choose a username"
+                />
+                {errorsStep1.username && (
+                  <p className="text-red-500 text-[11px] mt-1">{errorsStep1.username.message}</p>
+                )}
+              </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-zinc-600 mb-1">Email ID</label>
-                  <input 
-                    type="email" 
-                    {...registerStep1('email')}
-                    required
-                    className="input-underline w-full text-zinc-900 text-sm"
-                    placeholder="Enter your email"
-                  />
-                  {errorsStep1.email && (
-                    <p className="text-red-500 text-[11px] mt-1">{errorsStep1.email.message}</p>
-                  )}
-                </div>
-                
-                <div>
-                  <label className="block text-xs font-medium text-zinc-600 mb-1">Password</label>
-                  <input 
-                    type="password" 
-                    {...registerStep1('password')}
-                    required
-                    className="input-underline w-full text-zinc-900 text-sm"
-                    placeholder="Create a password"
-                  />
-                  {errorsStep1.password && (
-                    <p className="text-red-500 text-[11px] mt-1">{errorsStep1.password.message}</p>
-                  )}
-                </div>
-                
-                <button 
-                  type="submit"
-                  className="w-full py-3.5 bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-full transition-colors mt-6 text-sm cursor-pointer shadow-md flex items-center justify-center gap-2"
-                >
-                  Next Step ›
-                </button>
-              </form>
-            )}
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 mb-1">Email ID</label>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  {...registerStep1('email')}
+                  required
+                  className="input-underline w-full text-zinc-900 text-sm min-h-[44px]"
+                  placeholder="Enter your email"
+                />
+                {errorsStep1.email && (
+                  <p className="text-red-500 text-[11px] mt-1">{errorsStep1.email.message}</p>
+                )}
+              </div>
 
-            {/* Step 2: Security Question for Account Recovery */}
-            {step === 2 && (
-              <form onSubmit={handleSubmitStep2(onStep2Submit)} className="space-y-4 animate-in fade-in duration-200">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-600 mb-1">Security Question</label>
-                  <select 
-                    {...registerStep2('security_question')}
-                    required
-                    className="input-underline w-full text-zinc-900 text-sm bg-transparent cursor-pointer"
-                  >
-                    <option value="" disabled selected>Select a security question</option>
-                    {SECURITY_QUESTIONS.map((q, idx) => (
-                      <option key={idx} value={q}>{q}</option>
-                    ))}
-                  </select>
-                  {errorsStep2.security_question && (
-                    <p className="text-red-500 text-[11px] mt-1">{errorsStep2.security_question.message}</p>
-                  )}
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 mb-1">Password</label>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  {...registerStep1('password')}
+                  required
+                  className="input-underline w-full text-zinc-900 text-sm min-h-[44px]"
+                  placeholder="Min 6 chars, uppercase, number, symbol"
+                />
+                {errorsStep1.password && (
+                  <p className="text-red-500 text-[11px] mt-1">{errorsStep1.password.message}</p>
+                )}
+              </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-zinc-600 mb-1">Your Answer</label>
-                  <input 
-                    type="text" 
-                    {...registerStep2('security_answer')}
-                    required
-                    className="input-underline w-full text-zinc-900 text-sm"
-                    placeholder="Enter your answer"
-                  />
-                  {errorsStep2.security_answer && (
-                    <p className="text-red-500 text-[11px] mt-1">{errorsStep2.security_answer.message}</p>
-                  )}
-                </div>
-
-                <div className="flex gap-3 pt-4">
-                  <button 
-                    type="button"
-                    onClick={() => setStep(1)}
-                    className="py-3 px-5 border border-zinc-200 hover:bg-zinc-50 text-zinc-700 font-medium rounded-full transition text-sm cursor-pointer flex items-center gap-1.5"
-                  >
-                    <ArrowLeft className="h-4 w-4" /> Back
-                  </button>
-                  <button 
-                    type="submit"
-                    disabled={loading}
-                    className="flex-1 py-3.5 bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-full transition-colors disabled:opacity-50 text-sm cursor-pointer shadow-md flex items-center justify-center gap-2"
-                  >
-                    {loading ? 'Creating Account...' : 'Complete Signup'}
-                  </button>
-                </div>
-              </form>
-            )}
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3.5 bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-full transition-colors mt-6 disabled:opacity-50 text-sm cursor-pointer shadow-md flex items-center justify-center gap-2 min-h-[44px]"
+              >
+                {loading ? 'Creating Account...' : 'Create Account'}
+              </button>
+            </form>
           </div>
 
           <p className="mt-8 text-center text-zinc-500 text-xs">
